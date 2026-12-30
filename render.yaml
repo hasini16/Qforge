@@ -1,0 +1,88 @@
+databases:
+  - name: queueforge-db
+    databaseName: queueforge
+    user: queueforge
+    plan: free
+    postgresMajorVersion: "16"
+
+services:
+  - type: keyvalue
+    name: queueforge-redis
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+
+  - type: web
+    name: queueforge-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /health/ready
+    preDeployCommand: alembic upgrade head
+    dockerCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: queueforge-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: queueforge-redis
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ALLOW_PRIVATE_WEBHOOK_TARGETS
+        value: "false"
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false # Set to your deployed Vercel URL, e.g. https://queueforge.vercel.app
+      - key: RATE_LIMIT_CAPACITY
+        value: "60"
+      - key: RATE_LIMIT_REFILL_PER_SEC
+        value: "20"
+
+  - type: worker
+    name: queueforge-worker
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: starter
+    dockerCommand: python -m app.worker.main
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: queueforge-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: queueforge-redis
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        fromService:
+          type: web
+          name: queueforge-api
+          envVarKey: JWT_SECRET_KEY
+      - key: ALLOW_PRIVATE_WEBHOOK_TARGETS
+        value: "false"
+      - key: WORKER_CONCURRENCY
+        value: "10"
+      - key: POLL_INTERVAL_SECONDS
+        value: "1.0"
+      - key: LEASE_DURATION_SECONDS
+        value: "30"
+      - key: REAPER_INTERVAL_SECONDS
+        value: "5.0"
+
+  # Optional webhook simulator for staging demos. Comment out or remove for strict production.
+  # - type: web
+  #   name: queueforge-simulator
+  #   runtime: docker
+  #   dockerfilePath: ./simulator/Dockerfile
+  #   dockerContext: ./simulator
+  #   plan: free

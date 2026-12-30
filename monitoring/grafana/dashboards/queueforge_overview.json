@@ -1,0 +1,63 @@
+{
+  "title": "QueueForge Overview",
+  "uid": "queueforge-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Jobs Enqueued Rate (per sec)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(rate(queueforge_jobs_enqueued_total[1m])) by (priority)",
+          "legendFormat": "priority={{priority}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Rate Limit Rejections (per sec)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(rate(queueforge_rate_limit_rejected_total[1m]))",
+          "legendFormat": "rejected/s"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "DLQ Depth",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 8 },
+      "targets": [{ "expr": "queueforge_dlq_total" }]
+    },
+    {
+      "id": 4,
+      "title": "Webhook Delivery p95 Duration (s)",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(queueforge_webhook_delivery_duration_seconds_bucket[5m])) by (le))"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Circuit Breaker State (0=CLOSED, 1=OPEN, 2=HALF_OPEN)",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "queueforge_circuit_breaker_state",
+          "legendFormat": "{{host}}"
+        }
+      ]
+    }
+  ]
+}

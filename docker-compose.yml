@@ -1,0 +1,132 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: queueforge
+      POSTGRES_PASSWORD: queueforge
+      POSTGRES_DB: queueforge
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U queueforge -d queueforge"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+asyncpg://queueforge:queueforge@postgres:5432/queueforge
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: local-dev-secret-change-in-production-32bytes
+      CORS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:3000
+      ALLOW_PRIVATE_WEBHOOK_TARGETS: "true"
+      RATE_LIMIT_CAPACITY: "120"
+      RATE_LIMIT_REFILL_PER_SEC: "40"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker-1:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["python", "-m", "app.worker.main"]
+    environment:
+      ENVIRONMENT: development
+      WORKER_ID: worker-1
+      DATABASE_URL: postgresql+asyncpg://queueforge:queueforge@postgres:5432/queueforge
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: local-dev-secret-change-in-production-32bytes
+      ALLOW_PRIVATE_WEBHOOK_TARGETS: "true"
+      WORKER_CONCURRENCY: "10"
+      POLL_INTERVAL_SECONDS: "1.0"
+      LEASE_DURATION_SECONDS: "30"
+      REAPER_INTERVAL_SECONDS: "5.0"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  worker-2:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["python", "-m", "app.worker.main"]
+    environment:
+      ENVIRONMENT: development
+      WORKER_ID: worker-2
+      DATABASE_URL: postgresql+asyncpg://queueforge:queueforge@postgres:5432/queueforge
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: local-dev-secret-change-in-production-32bytes
+      ALLOW_PRIVATE_WEBHOOK_TARGETS: "true"
+      WORKER_CONCURRENCY: "10"
+      POLL_INTERVAL_SECONDS: "1.0"
+      LEASE_DURATION_SECONDS: "30"
+      REAPER_INTERVAL_SECONDS: "5.0"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  simulator:
+    build:
+      context: ./simulator
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      SIMULATOR_MODE: ok
+      SIMULATOR_DELAY_MS: "2000"
+      SIMULATOR_FLAKY_FAIL_PROB: "0.5"
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - api
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  pg_data:
+  redis_data:
